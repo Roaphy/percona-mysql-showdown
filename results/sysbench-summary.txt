@@ -1,0 +1,39 @@
+sysbench 1.0.20 (EPEL), Percona Server 8.4.13
+VM xbm-db-stress: 4 vCPU, 8 GB RAM, Rocky Linux 9.9
+threads=8 time=45s tables=10 table_size=100000
+
+== read only ==
+SQL statistics:
+    queries performed:
+        read:                            1031696
+        write:                           0
+        other:                           0
+        total:                           1031696
+    transactions:                        64481  (1432.48 per sec.)
+    queries:                             1031696 (22919.64 per sec.)
+    ignored errors:                      0      (0.00 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+Latency (ms):
+         min:                                    1.59
+         avg:                                    5.58
+         max:                                  115.56
+         95th percentile:                       10.65
+
+== read/write ==
+SQL statistics:
+    queries performed:
+        read:                            326160
+        write:                           81540
+        other:                           0
+        total:                           407700
+    transactions:                        20385  (452.78 per sec.)
+    queries:                             407700 (9055.69 per sec.)
+    ignored errors:                      0      (0.00 per sec.)
+    reconnects:                          0      (0.00 per sec.)
+
+Latency (ms):
+         min:                                    3.80
+         avg:                                   17.66
+         max:                                  210.73
+         95th percentile:                       33.72
