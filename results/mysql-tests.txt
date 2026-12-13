@@ -1,0 +1,41 @@
+Test queries on the xtra database (1853 MB, 2M backups, 12M events).
+Percona Server 8.4.13, tuned with config/my.cnf.d/99-tuning.cnf.
+
+Query 1, newest backups for host 42:
+-> Limit: 20 row(s)  (actual time=15..15 rows=20 loops=1)
+    -> Sort: b.taken_at DESC, limit input to 20 row(s) per chunk  (actual time=15..15 rows=20 loops=1)
+        -> Stream results  (cost=2188 rows=3970) (actual time=5.59..11.9 rows=2000 loops=1)
+            -> Nested loop inner join  (cost=2188 rows=3970) (actual time=5.57..11 rows=2000 loops=1)
+                -> Covering index lookup on c using chains_host_started (host_id=42)  (cost=4.27 rows=40) (actual time=0.0492..0.0665 rows=40 loops=1)
+                -> Index lookup on b using backups_chain_taken (chain_id=c.id), with index condition: (b.taken_at > <cache>((now() - interval 30 day)))  (cost=24.9 rows=99.2) (actual time=0.256..0.269 rows=50 loops=40)
+
+Query 2, failed chains in the last week:
+-> Limit: 10 row(s)  (actual time=1.5..1.5 rows=10 loops=1)
+    -> Sort: n DESC, limit input to 10 row(s) per chunk  (actual time=1.5..1.5 rows=10 loops=1)
+        -> Table scan on <temporary>  (actual time=0.345..0.347 rows=24 loops=1)
+            -> Aggregate using temporary table  (actual time=0.344..0.344 rows=24 loops=1)
+                -> Index range scan on chains using chains_status_started over (status = 'failed' AND started_at < '2026-12-06 21:32:30'), with index condition: ((chains.`status` = 'failed') and (chains.started_at > <cache>((now() - interval 7 day))))  (cost=11.1 rows=24) (actual time=0.123..0.128 rows=24 loops=1)
+
+Query 3, restore point for chain 7777:
+-> Limit: 1 row(s)  (cost=45.3 rows=1) (actual time=0.233..0.233 rows=1 loops=1)
+    -> Index range scan on b using backups_chain_taken over (chain_id = 7777 AND '2026-12-10 21:32:30' <= taken_at), with index condition: ((b.chain_id = 7777) and (b.taken_at <= <cache>((now() - interval 3 day))))  (cost=45.3 rows=100) (actual time=0.232..0.232 rows=1 loops=1)
+
+Query 4, error events for backup 123456:
+-> Sort: e.`at`  (actual time=1.78..1.78 rows=0 loops=1)
+    -> Stream results  (cost=2.7 rows=0.15) (actual time=1.78..1.78 rows=0 loops=1)
+        -> Nested loop inner join  (cost=2.7 rows=0.15) (actual time=1.77..1.77 rows=0 loops=1)
+            -> Covering index lookup on j using jobs_backup (backup_id=123456)  (cost=0.551 rows=3) (actual time=0.0136..0.0181 rows=3 loops=1)
+            -> Filter: (e.`level` = 'error')  (cost=0.513 rows=0.05) (actual time=0.583..0.583 rows=0 loops=3)
+                -> Index lookup on e using events_job_at (job_id=j.id)  (cost=0.513 rows=2.05) (actual time=0.0197..0.0253 rows=2 loops=3)
+
+Query 5, write path (insert job + event): ok
+
+Query 6, size by engine over 30 days:
+-> Table scan on <temporary>  (actual time=2319..2319 rows=2 loops=1)
+    -> Aggregate using temporary table  (actual time=2319..2319 rows=2 loops=1)
+        -> Nested loop inner join  (cost=533218 rows=663970) (actual time=0.0548..1627 rows=1e+6 loops=1)
+            -> Nested loop inner join  (cost=300829 rows=663970) (cost=300829 rows=663970) (actual time=0.0461..1292 rows=1e+6 loops=1)
+                -> Filter: (b.taken_at > <cache>((now() - interval 30 day)))  (cost=68440 rows=663970) (actual time=0.0375..926 rows=1e+6 loops=1)
+                    -> Table scan on b  (cost=68440 rows=1.99e+6) (actual time=0.0301..713 rows=2e+6 loops=1)
+                -> Single-row index lookup on c using PRIMARY (id=b.chain_id)  (cost=0.25 rows=1) (actual time=163e-6..191e-6 rows=1 loops=1e+6)
+            -> Single-row index lookup on h using PRIMARY (id=c.host_id)  (cost=0.25 rows=1) (actual time=138e-6..167e-6 rows=1 loops=1e+6)
