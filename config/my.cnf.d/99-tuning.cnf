@@ -2,59 +2,92 @@
 # Hardware: 4 vCPU, 8 GB RAM, one virtual SSD, Rocky Linux 9.
 # Workload: the xtrachain app — small OLTP from a web UI (short single-row
 #           reads and writes), a scheduler, and bursty backup jobs.
+# Lines marked "(default)" keep the upstream 8.4 value; the rest are changes.
 # Each value is explained, and justified by arithmetic, in README.md.
 # Sources: Percona Server 8.4 docs and the MySQL 8.4 reference manual.
 
 [mysqld]
 # --- memory -------------------------------------------------------------
 # 50% of RAM. InnoDB caches data and indexes here; the OS keeps the rest.
+# default 128M
 innodb_buffer_pool_size = 4G
-# One instance per GB of buffer pool, so the pool mutex is not a bottleneck.
+# 8.4 sizes this itself: min((pool / 128M) / 2, 1/4 of the logical CPUs),
+# which is 1 on this 4-vCPU box. 4 is chosen here on purpose.
+# default 1 (auto, on 4 vCPU)
 innodb_buffer_pool_instances = 4
 # 8.4 replaces innodb_log_file_size with one redo capacity setting.
+# default 100M
 innodb_redo_log_capacity = 2G
+# default 16M
 innodb_log_buffer_size = 64M
 # Per-session buffers. 150 sessions x (2M sort + 1M join) is the worst case.
+# default 256K
 sort_buffer_size = 2M
+# default 256K
 join_buffer_size = 1M
+# default 16M
 tmp_table_size = 64M
+# default 16M
 max_heap_table_size = 64M
 
 # --- durability and flush ----------------------------------------------
 # 1 = a COMMIT is on disk before the client gets the ack. Correct for this app.
+# (default) 1
 innodb_flush_log_at_trx_commit = 1
+# (default) 1
 sync_binlog = 1
-# O_DIRECT skips the OS page cache for data files: no double caching.
+# O_DIRECT is already the 8.4 default on Linux; written out so it is visible.
+# (default) O_DIRECT on Linux
 innodb_flush_method = O_DIRECT
 
 # --- I/O -----------------------------------------------------------------
-# Virtual SSD: 2000 IOPS of background work, 4000 when InnoDB falls behind.
+# 8.4 raised the default from 200 to 10000. A virtual disk cannot do 10000
+# background IOPS, so this box uses 2000. Raise it on real NVMe.
+# default 10000
 innodb_io_capacity = 2000
+# (default) 2 * innodb_io_capacity = 4000
 innodb_io_capacity_max = 4000
 # SSD: do not merge adjacent dirty pages, it only adds latency.
+# (default) 0
 innodb_flush_neighbors = 0
+# (default) 4
 innodb_read_io_threads = 4
+# (default) 4
 innodb_write_io_threads = 4
 
 # --- connections and tables ---------------------------------------------
+# default 151
 max_connections = 150
+# default -1 (auto: 8 + max_connections/100 = 9 here)
 thread_cache_size = 16
+# (default) 4000
 table_open_cache = 4000
+# The auto rule (400 + table_open_cache/2, capped at 2000) gives 2000 here.
+# (default) 2000 (auto)
 table_definition_cache = 2000
 
 # --- locks ---------------------------------------------------------------
 # The UI should get an error in 10 s, not hang for the 50 s default.
+# default 50
 innodb_lock_wait_timeout = 10
+# default OFF
 innodb_print_all_deadlocks = ON
 
 # --- character set -------------------------------------------------------
+# (default) utf8mb4
 character_set_server = utf8mb4
+# (default) utf8mb4_0900_ai_ci
 collation_server = utf8mb4_0900_ai_ci
 
 # --- logging and observability ------------------------------------------
+# default OFF
 slow_query_log = ON
 slow_query_log_file = /var/log/mysql/slow.log
+# default 10
 long_query_time = 1
+# default OFF
 log_slow_extra = ON
+# (default) ON
 performance_schema = ON
+# default 2592000 (30 days)
 binlog_expire_logs_seconds = 604800
