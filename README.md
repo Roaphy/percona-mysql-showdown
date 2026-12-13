@@ -1,10 +1,43 @@
 # percona-mysql-showdown
 
+[![MySQL](https://img.shields.io/badge/MySQL-8.4%20LTS-4479A1?logo=mysql&logoColor=white)](https://dev.mysql.com/doc/refman/8.4/en/)
+[![Percona](https://img.shields.io/badge/Percona%20Server-8.4.13-0067B1)](https://docs.percona.com/percona-server/8.4/)
+[![Platform](https://img.shields.io/badge/platform-Rocky%20Linux%209-FCC624?logo=linux&logoColor=black)](#the-machine)
+[![sysbench](https://img.shields.io/badge/sysbench-1%2C432%20tps-success)](#sysbench)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Percona Server for MySQL 8.4 LTS on a Rocky Linux 9 VM: install, tuning for the
 xtrachain workload, a dummy-data test, and the numbers it produced.
 
 Everything here was run on the VM `xbm-db-stress` on 2026-12-13, after the box
 was wiped clean of the earlier PostgreSQL test and the old MySQL data.
+
+## At a glance
+
+| What | Result |
+| --- | --- |
+| Engine | Percona Server 8.4.13-13 |
+| Box | 4 vCPU, 8 GB RAM, one virtual disk |
+| Test data | 2M backups, 6M jobs, 12M events — 1853 MB |
+| Load time | 7 min 15 s |
+| Read only | **1,432 tps / 22,920 qps** (sysbench, 8 threads) |
+| Read/write | 452.78 tps / 9,056 qps, 17.66 ms average |
+| UI read (query 1) | **15 ms**, cold |
+| 30-day report (query 6) | 2.3 s |
+
+## Contents
+
+- [The machine](#the-machine)
+- [Install](#install)
+- [Tuning](#tuning)
+- [Dummy data](#dummy-data)
+- [Test results](#test-results)
+- [sysbench](#sysbench)
+- [Troubleshooting](#troubleshooting)
+- [What to change for production](#what-to-change-for-production)
+- [Files](#files)
+- [Sources](#sources)
+- [License](#license)
 
 ## The machine
 
@@ -170,6 +203,28 @@ SET SESSION innodb_flush_log_at_trx_commit = 2;
 SET SESSION sql_log_bin = 0;
 ```
 
+## Troubleshooting
+
+**The tuning values never take effect.** Percona's `/etc/my.cnf` has no
+`!includedir /etc/my.cnf.d` line, so files in that directory are ignored. Add
+the line and restart. Check with
+`select @@innodb_buffer_pool_size/1024/1024`.
+
+**dnf fails with `nothing provides percona-telemetry-agent`.** Keep the
+telemetry repo enabled. `percona-server-server` depends on that package.
+
+**`mysqld` starts, then the service stops with data directory errors.** Create
+the directory and run `mysqld --initialize-insecure --user=mysql
+--datadir=/var/lib/mysql`.
+
+**dnf stops with HTTP 499.** The mirror drops plain HTTP. Switch the repo URLs
+to `https://repo.percona.com` and raise `timeout` and `retries` in
+`/etc/dnf/dnf.conf`.
+
+**Writes are slow on this box.** That is `sync_binlog = 1` plus
+`innodb_flush_log_at_trx_commit = 1` on one virtual disk: one fsync per commit.
+It is the correct setting. Change it for a bulk load session only.
+
 ## What to change for production
 
 - **RAM**: `innodb_buffer_pool_size` = 50–70% of real RAM. It is set for 8 GB
@@ -208,3 +263,17 @@ results/                             raw output from this VM
 - InnoDB startup options: <https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html>
 - Server system variables: <https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html>
 - What is new in 8.4 (the InnoDB default changes): <https://dev.mysql.com/doc/refman/8.4/en/mysql-nutshell.html>
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The numbers come from one lab VM with dummy data. Use them as a guide for the
+shape of the workload, not as a guarantee for your hardware.
+
+---
+
+Part of a three-engine test on the same VM:
+[PostgreSQL](https://github.com/Roaphy/percona-pg-showdown) ·
+[MySQL](https://github.com/Roaphy/percona-mysql-showdown) ·
+[MongoDB](https://github.com/Roaphy/percona-mongo-showdown)
