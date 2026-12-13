@@ -63,34 +63,41 @@ a scheduler that inserts a few rows every 15 minutes, and bursty backup jobs.
 No warehouse, no long report. That is why the buffer pool is half of RAM, not
 70–80%, and why the per-session buffers stay small.
 
-| Parameter | Value | Why |
-| --- | --- | --- |
-| `innodb_buffer_pool_size` | 4G | 50% of 8 GB. InnoDB caches data and index pages here; the OS keeps the rest. |
-| `innodb_buffer_pool_instances` | 4 | One instance per GB, so the pool mutex is not the bottleneck. |
-| `innodb_redo_log_capacity` | 2G | 8.4 replaces `innodb_log_file_size`; 2 GB rides out a backup burst without constant flushing. |
-| `innodb_log_buffer_size` | 64M | Keeps a big transaction from spilling the log buffer to disk early. |
-| `innodb_flush_log_at_trx_commit` | 1 | A COMMIT is on disk before the client gets the ack. Correct for this app. |
-| `sync_binlog` | 1 | The binlog is as durable as the redo log. |
-| `innodb_flush_method` | O_DIRECT | No double caching between InnoDB and the OS page cache. |
-| `innodb_io_capacity` / `_max` | 2000 / 4000 | Virtual SSD: more background IOPS than the default 200, and a higher ceiling when InnoDB falls behind. |
-| `innodb_flush_neighbors` | 0 | SSD: merging adjacent dirty pages only adds latency. |
-| `innodb_read_io_threads` / `write_io_threads` | 4 / 4 | One per vCPU. |
-| `innodb_lock_wait_timeout` | 10 | The UI should get an error in 10 s, not hang for the 50 s default. |
-| `innodb_print_all_deadlocks` | ON | Every deadlock in the error log, not only the last one. |
-| `max_connections` | 150 | Plenty for one UI plus jobs, with headroom for sysbench clients. |
-| `thread_cache_size` | 16 | Avoids thread creation churn on reconnect. |
-| `table_open_cache` / `table_definition_cache` | 4000 / 2000 | The schema is small; this removes metadata locks and reopens. |
-| `sort_buffer_size` / `join_buffer_size` | 2M / 1M | Per-session, so kept small: 150 × 3 MB worst case. |
-| `tmp_table_size` / `max_heap_table_size` | 64M | The dashboard tiles use temporary tables; keep them in memory. |
-| `character_set_server` / `collation_server` | utf8mb4 / utf8mb4_0900_ai_ci | Full Unicode, the modern default collation. |
-| `slow_query_log` / `long_query_time` | ON / 1 | Every statement over 1 s, with `log_slow_extra` detail. |
-| `binlog_expire_logs_seconds` | 604800 | Seven days of binlog, enough for a replica or PITR window. |
+Rows marked **(default)** keep the upstream MySQL 8.4 value. They are listed
+because a reader should see them, and because a few explain the numbers
+(`innodb_flush_log_at_trx_commit`, `sync_binlog`, `innodb_flush_neighbors`).
+Every other row is a change from the default.
+
+| Parameter | Value | Default | Why |
+| --- | --- | --- | --- |
+| `innodb_buffer_pool_size` | 4G | 128M | 50% of 8 GB. InnoDB caches data and index pages here; the OS keeps the rest. |
+| `innodb_buffer_pool_instances` | 4 | 1 (auto on 4 vCPU) | 8.4 sizes this as `min((pool/128M)/2, ¼ of the CPUs)`, which is 1 here. Four is set on purpose: 1 GB per instance, less mutex contention. |
+| `innodb_redo_log_capacity` | 2G | 100M | 8.4 replaces `innodb_log_file_size`; 2 GB rides out a backup burst without constant flushing. |
+| `innodb_log_buffer_size` | 64M | 16M | Keeps a big transaction from spilling the log buffer to disk early. |
+| `innodb_flush_log_at_trx_commit` | 1 **(default)** | 1 | A COMMIT is on disk before the client gets the ack. Correct for this app. |
+| `sync_binlog` | 1 **(default)** | 1 | The binlog is as durable as the redo log. |
+| `innodb_flush_method` | O_DIRECT **(default)** | O_DIRECT on Linux | 8.4 already defaults to O_DIRECT, so no double caching. Written out so it is visible. |
+| `innodb_io_capacity` | 2000 | 10000 | 8.4 raised this default from 200 to 10000. A virtual disk cannot do 10000 background IOPS, so 2000 is set; raise it on real NVMe. |
+| `innodb_io_capacity_max` | 4000 **(default)** | 2 × 2000 = 4000 | Follows from the `_capacity` value above, so it is the default for this setting. |
+| `innodb_flush_neighbors` | 0 **(default)** | 0 | SSD: merging adjacent dirty pages only adds latency. Right, and already the default. |
+| `innodb_read_io_threads` / `write_io_threads` | 4 / 4 **(default)** | 4 / 4 | One per vCPU. Already the default. |
+| `max_connections` | 150 | 151 | Plenty for one UI plus jobs, with headroom for sysbench clients. |
+| `thread_cache_size` | 16 | -1 (auto = 9 here) | Avoids thread creation churn on reconnect. |
+| `table_open_cache` | 4000 **(default)** | 4000 | The schema is small; this removes metadata locks and reopens. |
+| `table_definition_cache` | 2000 **(default)** | 2000 (auto) | The auto rule (400 + `table_open_cache`/2, capped at 2000) gives 2000 here. |
+| `sort_buffer_size` / `join_buffer_size` | 2M / 1M | 256K / 256K | Per-session, so kept small: 150 × 3 MB worst case. |
+| `tmp_table_size` / `max_heap_table_size` | 64M / 64M | 16M / 16M | The dashboard tiles use temporary tables; keep them in memory. |
+| `innodb_lock_wait_timeout` | 10 | 50 | The UI should get an error in 10 s, not hang for 50 s. |
+| `innodb_print_all_deadlocks` | ON | OFF | Every deadlock in the error log, not only the last one. |
+| `character_set_server` / `collation_server` | utf8mb4 / utf8mb4_0900_ai_ci **(default)** | same | Full Unicode, the modern default collation. Already the default. |
+| `slow_query_log` / `long_query_time` | ON / 1 | OFF / 10 | Every statement over 1 s, with `log_slow_extra` detail. |
+| `binlog_expire_logs_seconds` | 604800 | 2592000 (30 days) | Seven days of binlog, enough for a replica or PITR window. |
 
 Check the result:
 
 ```bash
 mysql -uroot -p -e "select @@innodb_buffer_pool_size/1024/1024 as buffer_pool_mb,
-  @@innodb_redo_log_capacity/1024/1024 as redo_mb, @@max_connections, @@innodb_io_capacity"
+@@innodb_redo_log_capacity/1024/1024 as redo_mb, @@max_connections, @@innodb_io_capacity"
 ```
 
 ## Dummy data
@@ -170,6 +177,8 @@ SET SESSION sql_log_bin = 0;
 - **Connections**: MySQL allocates one thread and its buffers per connection. If
   the app opens more than ~50, add ProxySQL (`percona-proxysql`) or keep
   `max_connections` at 150 and watch `Threads_connected`.
+- **I/O capacity**: check `innodb_io_capacity` against the real device. 2000 is
+  a floor for a virtual disk; real NVMe can take the 10000 default.
 - **Backups**: use XtraBackup 8.4 (`percona-xtrabackup-84`), not the 8.0 package
   that was on this host before. It matches 8.4 and stays consistent online.
 - **Redo log on its own disk**: on a real server, put the redo log and the
@@ -198,3 +207,4 @@ results/                             raw output from this VM
 - `percona-release` commands and flags: <https://docs.percona.com/percona-software-repositories/percona-release.html>
 - InnoDB startup options: <https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html>
 - Server system variables: <https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html>
+- What is new in 8.4 (the InnoDB default changes): <https://dev.mysql.com/doc/refman/8.4/en/mysql-nutshell.html>
